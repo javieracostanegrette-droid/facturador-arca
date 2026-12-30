@@ -459,6 +459,15 @@ def obtener_datos_admin(x_admin_key: Optional[str] = Header(None)):
 @app.post("/comprobantes/{cid}/anular")
 def anular_comprobante(cid: int):
     c = TursoCursor()
+    for sql_mig in [
+        "ALTER TABLE comprobantes ADD COLUMN tipo_cbte INTEGER DEFAULT 11",
+        "ALTER TABLE comprobantes ADD COLUMN anulada INTEGER DEFAULT 0"
+    ]:
+        try:
+            c.execute(sql_mig)
+        except Exception:
+            pass
+
     c.execute("SELECT * FROM comprobantes WHERE id = ?", (cid,))
     orig = c.fetchone()
     if not orig:
