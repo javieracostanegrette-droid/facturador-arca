@@ -156,7 +156,7 @@ async function cargarResumen() {
     document.getElementById("cfg-pv").value = u.punto_venta || 1;
     document.getElementById("cfg-cat").value = u.categoria || "A";
     document.getElementById("lbl-cat").innerText = u.categoria;
-
+    const banner = document.getElementById("banner-abono");
     const botonPagar = `<button onclick="pagarAbono()" style="margin-top:8px; background:#009ee3; color:white; padding:10px; border-radius:8px; font-size:14px;">💳 Pagar / Renovar 30 días ($${u.precio_abono.toLocaleString("es-AR")})</button>`;
     if (u.activo) {
         banner.className = "alerta-abono abono-ok";
