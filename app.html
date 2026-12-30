@@ -157,13 +157,13 @@ async function cargarResumen() {
     document.getElementById("cfg-cat").value = u.categoria || "A";
     document.getElementById("lbl-cat").innerText = u.categoria;
 
-    const banner = document.getElementById("banner-abono");
+    const botonPagar = `<button onclick="pagarAbono()" style="margin-top:8px; background:#009ee3; color:white; padding:10px; border-radius:8px; font-size:14px;">💳 Pagar / Renovar 30 días ($${u.precio_abono.toLocaleString("es-AR")})</button>`;
     if (u.activo) {
         banner.className = "alerta-abono abono-ok";
-        banner.innerHTML = `✅ Abono Activo hasta el <b>${u.vence_abono}</b> (Cuota mensual: $${u.precio_abono.toLocaleString("es-AR")})`;
+        banner.innerHTML = `✅ Abono Activo hasta el <b>${u.vence_abono}</b>${botonPagar}`;
     } else {
         banner.className = "alerta-abono abono-vencido";
-        banner.innerHTML = `⚠️ Tu abono venció el <b>${u.vence_abono}</b>. Aboná $${u.precio_abono.toLocaleString("es-AR")} para seguir emitiendo facturas.`;
+        banner.innerHTML = `⚠️ Tu abono venció el <b>${u.vence_abono}</b>. Renuévalo para seguir emitiendo facturas.${botonPagar}`;
     }
 
     const tope = TOPES_CAT[u.categoria] || TOPES_CAT.A;
@@ -219,6 +219,16 @@ async function crearFactura() {
         alert(data.detail);
     }
 }
+    async function pagarAbono() {
+    const res = await fetch(`${API_URL}/pagos/crear/${usuarioActual.id}`, { method: "POST" });
+    const data = await res.json();
+    if (res.ok && data.init_point) {
+        window.location.href = data.init_point;
+    } else {
+        alert(data.detail || "No se pudo iniciar el pago");
+    }
+}
+
 </script>
 </body>
 </html>
