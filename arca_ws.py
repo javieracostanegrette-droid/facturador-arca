@@ -183,7 +183,7 @@ def emitir_factura_c_arca(cuit: str, punto_venta: int, token: str, sign: str, im
     vto_raw = xml_cae.findtext(f".//{{{NS_AR}}}CAEFchVto") or ""
     vto_fmt = f"{vto_raw[:4]}-{vto_raw[4:6]}-{vto_raw[6:8]}" if len(vto_raw) == 8 else vto_raw
     return nuevo_nro, cae, vto_fmt
-    def emitir_nota_credito_c_arca(cuit: str, punto_venta: int, token: str, sign: str, importe: float, receptor_doc: str, nro_factura_asociada: int, fecha_factura_asociada: str, entorno: str = "homologacion"):
+def emitir_nota_credito_c_arca(cuit: str, punto_venta: int, token: str, sign: str, importe: float, receptor_doc: str, nro_factura_asociada: int, fecha_factura_asociada: str, entorno: str = "homologacion"):
     cuit_num = int("".join(filter(str.isdigit, cuit)))
     url_wsfe = URLS_ARCA[entorno]["wsfe"]
 
@@ -278,4 +278,3 @@ def emitir_factura_c_arca(cuit: str, punto_venta: int, token: str, sign: str, im
     vto_raw = xml_cae.findtext(f".//{{{NS_AR}}}CAEFchVto") or ""
     vto_fmt = f"{vto_raw[:4]}-{vto_raw[4:6]}-{vto_raw[6:8]}" if len(vto_raw) == 8 else vto_raw
     return nuevo_nro, cae, vto_fmt
-
