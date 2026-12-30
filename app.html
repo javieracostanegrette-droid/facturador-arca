@@ -406,6 +406,32 @@ function abrirFacturaPDF(idx) {
     `);
     win.document.close();
 }   
+function mostrarRecupero(ver) {
+    document.getElementById("form-login").style.display = ver ? "none" : "block";
+    document.getElementById("form-registro").style.display = "none";
+    document.getElementById("form-recupero").style.display = ver ? "block" : "none";
+}
+
+async function enviarRecupero() {
+    const body = {
+        email: document.getElementById("rec-email").value,
+        cuit: document.getElementById("rec-cuit").value,
+        nueva_password: document.getElementById("rec-pass").value
+    };
+    if (!body.email || !body.cuit || body.nueva_password.length < 4) return alert("Completá todos los campos (clave mín. 4 caracteres)");
+    const res = await fetch(`${API_URL}/recuperar-password`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+    });
+    const data = await res.json();
+    if (res.ok) {
+        alert(data.mensaje);
+        mostrarRecupero(false);
+    } else {
+        alert(data.detail);
+    }
+}
 
 </script>
 </body>
