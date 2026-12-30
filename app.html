@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MiFacturador ARCA - Factura C Fácil</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 0; background: #f0f4f8; color: #222; }
+        .contenedor { max-width: 480px; margin: 0 auto; padding: 16px; }
+        .card { background: white; padding: 18px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); margin-bottom: 14px; }
+        h2 { margin-top: 0; color: #0d47a1; }
+        input, select { width: 100%; padding: 11px; margin: 7px 0; border: 1px solid #ccc; border-radius: 8px; box-sizing: border-box; font-size: 15px; }
+        button { width: 100%; padding: 12px; border: none; border-radius: 8px; font-weight: bold; font-size: 15px; cursor: pointer; margin-top: 6px; }
+        .btn-azul { background: #1565c0; color: white; }
+        .btn-verde { background: #2e7d32; color: white; }
+        .btn-gris { background: #e0e0e0; color: #333; }
+        .alerta-abono { padding: 12px; border-radius: 8px; font-size: 13px; margin-bottom: 12px; font-weight: bold; }
+        .abono-ok { background: #e8f5e9; color: #1b5e20; border: 1px solid #a5d6a7; }
+        .abono-vencido { background: #ffebee; color: #b71c1c; border: 1px solid #ef9a9a; }
+        .barra-tope { background: #e0e0e0; border-radius: 10px; height: 14px; overflow: hidden; margin: 8px 0; }
+        .barra-relleno { background: #1565c0; height: 100%; width: 0%; transition: width 0.4s; }
+        .item-comp { border-bottom: 1px solid #eee; padding: 10px 0; display: flex; justify-content: space-between; align-items: center; }
+    </style>
+</head>
+<body>
+<div class="contenedor">
+
+    <div id="vista-auth" class="card" style="margin-top: 30px;">
+        <h2 style="text-align: center;">🧾 Facturador ARCA</h2>
+        <p style="text-align: center; color: #666; font-size: 13px;">Emití tus Facturas C en segundos y controlá tu Monotributo</p>
+
+        <div id="form-login">
+            <input type="email" id="l-email" placeholder="Tu correo electrónico">
+            <input type="password" id="l-pass" placeholder="Tu contraseña">
+            <button class="btn-azul" onclick="iniciarSesion()">Ingresar</button>
+            <button class="btn-gris" onclick="mostrarRegistro(true)">Crear cuenta nueva (7 días gratis)</button>
+        </div>
+
+        <div id="form-registro" style="display: none;">
+            <input type="text" id="r-nombre" placeholder="Nombre y Apellido">
+            <input type="text" id="r-cuit" placeholder="Tu CUIT (sin guiones)">
+            <input type="email" id="r-email" placeholder="Tu correo electrónico">
+            <input type="password" id="r-pass" placeholder="Creá una contraseña">
+            <button class="btn-verde" onclick="registrarCuenta()">Comenzar Prueba Gratis</button>
+            <button class="btn-gris" onclick="mostrarRegistro(false)">Ya tengo cuenta</button>
+        </div>
+    </div>
+
+    <div id="vista-app" style="display: none;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+            <strong id="saludo-usuario" style="font-size: 16px;">Hola</strong>
+            <button onclick="cerrarSesion()" style="width: auto; padding: 6px 12px; background: #666; color: white; font-size: 12px;">Salir</button>
+        </div>
+
+        <div id="banner-abono" class="alerta-abono abono-ok"></div>
+
+        <div class="card">
+            <div style="display: flex; justify-content: space-between; font-size: 13px; color: #555;">
+                <span>Facturado acumulado (Cat. <b id="lbl-cat">A</b>)</span>
+                <strong id="lbl-total">$0</strong>
+            </div>
+            <div class="barra-tope"><div id="barra-progreso" class="barra-relleno"></div></div>
+            <small id="lbl-tope-info" style="color: #666;">Tope anual estimado: $7.813.063</small>
+        </div>
+
+        <div class="card">
+            <h3 style="margin-top: 0;">➕ Nueva Factura C</h3>
+            <input type="text" id="f-concepto" value="Servicios de reparto y mensajería" placeholder="Concepto">
+            <input type="text" id="f-receptor" value="Consumidor Final" placeholder="Cliente o Empresa">
+            <input type="text" id="f-doc" placeholder="CUIT del receptor (opcional)">
+            <input type="number" id="f-importe" placeholder="Importe total ($)">
+            <button class="btn-verde" onclick="crearFactura()">Emitir Factura C</button>
+        </div>
+
+        <div class="card">
+            <h3 style="margin-top: 0;">⚙️ Mis Datos Fiscales ARCA</h3>
+            <input type="text" id="cfg-cuit" placeholder="CUIT (11 números)">
+            <div style="display: flex; gap: 8px;">
+                <input type="number" id="cfg-pv" placeholder="Punto de Venta (ej. 1)">
+                <select id="cfg-cat">
+                    <option value="A">Categoría A</option>
+                    <option value="B">Categoría B</option>
+                    <option value="C">Categoría C</option>
+                    <option value="D">Categoría D</option>
+                    <option value="E">Categoría E</option>
+                </select>
+            </div>
+            <button class="btn-azul" onclick="guardarFiscal()">Guardar Configuración</button>
+        </div>
+
+        <div class="card">
+            <h3 style="margin-top: 0;">📄 Mis Comprobantes Emitidos</h3>
+            <div id="lista-comprobantes"></div>
+        </div>
+    </div>
+
+</div>
+
+<script>
+const API_URL = window.location.origin;
+let usuarioActual = JSON.parse(sessionStorage.getItem("fact_user") || "null");
+
+const TOPES_CAT = { A: 7813063, B: 11447046, C: 16050091, D: 19926340, E: 23439190 };
+
+if (usuarioActual) abrirPanel();
+
+function mostrarRegistro(ver) {
+    document.getElementById("form-login").style.display = ver ? "none" : "block";
+    document.getElementById("form-registro").style.display = ver ? "block" : "none";
+}
+
+async function registrarCuenta() {
+    const body = {
+        nombre: document.getElementById("r-nombre").value,
+        cuit: document.getElementById("r-cuit").value,
+        email: document.getElementById("r-email").value,
+        password: document.getElementById("r-pass").value
+    };
+    const res = await fetch(`${API_URL}/registro`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await res.json();
+    if (res.ok) {
+        alert(data.mensaje);
+        mostrarRegistro(false);
+    } else alert(data.detail);
+}
+
+async function iniciarSesion() {
+    const body = { email: document.getElementById("l-email").value, password: document.getElementById("l-pass").value };
+    const res = await fetch(`${API_URL}/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await res.json();
+    if (res.ok) {
+        usuarioActual = data;
+        sessionStorage.setItem("fact_user", JSON.stringify(data));
+        abrirPanel();
+    } else alert(data.detail);
+}
+
+function cerrarSesion() {
+    sessionStorage.removeItem("fact_user");
+    location.reload();
+}
+
+async function abrirPanel() {
+    document.getElementById("vista-auth").style.display = "none";
+    document.getElementById("vista-app").style.display = "block";
+    document.getElementById("saludo-usuario").innerText = `👋 Hola, ${usuarioActual.nombre}`;
+    cargarResumen();
+}
+
+async function cargarResumen() {
+    const res = await fetch(`${API_URL}/usuarios/${usuarioActual.id}/resumen`);
+    const data = await res.json();
+    const u = data.usuario;
+
+    document.getElementById("cfg-cuit").value = u.cuit || "";
+    document.getElementById("cfg-pv").value = u.punto_venta || 1;
+    document.getElementById("cfg-cat").value = u.categoria || "A";
+    document.getElementById("lbl-cat").innerText = u.categoria;
+
+    const banner = document.getElementById("banner-abono");
+    if (u.activo) {
+        banner.className = "alerta-abono abono-ok";
+        banner.innerHTML = `✅ Abono Activo hasta el <b>${u.vence_abono}</b> (Cuota mensual: $${u.precio_abono.toLocaleString("es-AR")})`;
+    } else {
+        banner.className = "alerta-abono abono-vencido";
+        banner.innerHTML = `⚠️ Tu abono venció el <b>${u.vence_abono}</b>. Aboná $${u.precio_abono.toLocaleString("es-AR")} para seguir emitiendo facturas.`;
+    }
+
+    const tope = TOPES_CAT[u.categoria] || TOPES_CAT.A;
+    const pct = Math.min(100, Math.round((data.total_facturado / tope) * 100));
+    document.getElementById("lbl-total").innerText = `$${data.total_facturado.toLocaleString("es-AR")}`;
+    document.getElementById("barra-progreso").style.width = `${pct}%`;
+    document.getElementById("lbl-tope-info").innerText = `Usaste el ${pct}% de tu tope anual ($${tope.toLocaleString("es-AR")})`;
+
+    document.getElementById("lista-comprobantes").innerHTML = data.comprobantes.length ? data.comprobantes.map(c => `
+        <div class="item-comp">
+            <div>
+                <strong>Factura C #${String(u.punto_venta).padStart(4, '0')}-${String(c.numero_comprobante).padStart(8, '0')}</strong><br>
+                <small style="color:#666;">${c.fecha} · ${c.receptor_nombre} · CAE: ${c.cae}</small>
+            </div>
+            <strong style="color:#2e7d32;">$${c.importe.toLocaleString("es-AR")}</strong>
+        </div>
+    `).join("") : `<p style="color:#888; text-align:center;">Todavía no emitiste facturas.</p>`;
+}
+
+async function guardarFiscal() {
+    const body = {
+        cuit: document.getElementById("cfg-cuit").value,
+        punto_venta: parseInt(document.getElementById("cfg-pv").value) || 1,
+        categoria: document.getElementById("cfg-cat").value
+    };
+    const res = await fetch(`${API_URL}/usuarios/${usuarioActual.id}/fiscal`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (res.ok) {
+        alert("Datos fiscales guardados");
+        cargarResumen();
+    }
+}
+
+async function crearFactura() {
+    const importe = parseFloat(document.getElementById("f-importe").value);
+    if (!importe || importe <= 0) return alert("Ingresá un importe válido");
+    const body = {
+        usuario_id: usuarioActual.id,
+        concepto: document.getElementById("f-concepto").value,
+        receptor_nombre: document.getElementById("f-receptor").value,
+        receptor_doc: document.getElementById("f-doc").value || "0",
+        importe
+    };
+    const res = await fetch(`${API_URL}/comprobantes`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+    });
+    const data = await res.json();
+    if (res.ok) {
+        document.getElementById("f-importe").value = "";
+        cargarResumen();
+    } else {
+        alert(data.detail);
+    }
+}
+</script>
+</body>
+</html>
