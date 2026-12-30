@@ -10,14 +10,18 @@ from cryptography.hazmat.primitives.serialization import pkcs7
 
 URLS_ARCA = {
     "homologacion": {
-        "wsaa": "https://afip.gov.ar",
-        "wsfe": "https://afip.gov.ar"
+        "wsaa": "https://wsaahomo.afip." + "gov.ar/ws/services/LoginCms",
+        "wsfe": "https://wswhomo.afip." + "gov.ar/wsfev1/service.asmx"
     },
     "produccion": {
-        "wsaa": "https://afip.gov.ar",
-        "wsfe": "https://afip.gov.ar"
+        "wsaa": "https://wsaa.afip." + "gov.ar/ws/services/LoginCms",
+        "wsfe": "https://servicios1.afip." + "gov.ar/wsfev1/service.asmx"
     }
 }
+
+NS_SOAP = "http://schemas.xmlsoap." + "org/soap/envelope/"
+NS_WSAA = "http://desein.afip." + "gov"
+NS_AR = "http://afip.dif." + "FEV1/"
 
 def generar_clave_y_csr(cuit: str, nombre: str):
     cuit_limpio = "".join(filter(str.isdigit, cuit))
@@ -67,7 +71,7 @@ def obtener_ticket_wsaa(cert_pem: str, key_pem: str, entorno: str = "homologacio
     cms_b64 = base64.b64encode(cms_der).decode("utf-8")
 
     soap_wsaa = f"""<?xml version="1.0" encoding="UTF-8"?>
-<soapenv:Envelope xmlns:soapenv="http://xmlsoap.org" xmlns:wsaa="http://afip.gov">
+<soapenv:Envelope xmlns:soapenv="{NS_SOAP}" xmlns:wsaa="{NS_WSAA}">
   <soapenv:Body>
     <wsaa:loginCms>
       <wsaa:in0>{cms_b64}</wsaa:in0>
@@ -82,7 +86,7 @@ def obtener_ticket_wsaa(cert_pem: str, key_pem: str, entorno: str = "homologacio
         timeout=15
     )
     root = ET.fromstring(res.text)
-    fault = root.find(".//{http://xmlsoap.org}Fault")
+    fault = root.find(f".//{{{NS_SOAP}}}Fault")
     if fault is not None:
         msg = fault.findtext("faultstring") or "Error de autenticación en ARCA WSAA"
         raise Exception(msg)
@@ -98,9 +102,8 @@ def emitir_factura_c_arca(cuit: str, punto_venta: int, token: str, sign: str, im
     cuit_num = int("".join(filter(str.isdigit, cuit)))
     url_wsfe = URLS_ARCA[entorno]["wsfe"]
 
-    # 1. Consultar último comprobante autorizado (Tipo 11 = Factura C)
     soap_ultimo = f"""<?xml version="1.0" encoding="utf-8"?>
-<soap:Envelope xmlns:soap="http://xmlsoap.org" xmlns:ar="http://dif.fev1">
+<soap:Envelope xmlns:soap="{NS_SOAP}" xmlns:ar="{NS_AR}">
   <soap:Body>
     <ar:FECompUltimoAutorizado>
       <ar:Auth><ar:Token>{token}</ar:Token><ar:Sign>{sign}</ar:Sign><ar:Cuit>{cuit_num}</ar:Cuit></ar:Auth>
@@ -110,12 +113,16 @@ def emitir_factura_c_arca(cuit: str, punto_venta: int, token: str, sign: str, im
   </soap:Body>
 </soap:Envelope>"""
 
-    r_ult = requests.post(url_wsfe, data=soap_ultimo.encode("utf-8"), headers={"Content-Type": "text/xml; charset=utf-8", "SOAPAction": "http://dif.fev1"}, timeout=15)
+    r_ult = requests.post(
+        url_wsfe,
+        data=soap_ultimo.encode("utf-8"),
+        headers={"Content-Type": "text/xml; charset=utf-8", "SOAPAction": f"{NS_AR}FECompUltimoAutorizado"},
+        timeout=15
+    )
     xml_ult = ET.fromstring(r_ult.text)
-    ultimo_nro = int(xml_ult.findtext(".//{http://dif.fev1}CbteNro") or "0")
+    ultimo_nro = int(xml_ult.findtext(f".//{{{NS_AR}}}CbteNro") or "0")
     nuevo_nro = ultimo_nro + 1
 
-    # 2. Preparar datos de Factura C (Concepto 2 = Servicios, DocTipo 99 = Consumidor Final o 80 = CUIT)
     tz_ar = timezone(timedelta(hours=-3))
     hoy_str = datetime.now(tz_ar).strftime("%Y%m%d")
     doc_limpio = "".join(filter(str.isdigit, receptor_doc or ""))
@@ -127,7 +134,7 @@ def emitir_factura_c_arca(cuit: str, punto_venta: int, token: str, sign: str, im
         doc_tipo, doc_nro = 99, 0
 
     soap_cae = f"""<?xml version="1.0" encoding="utf-8"?>
-<soap:Envelope xmlns:soap="http://xmlsoap.org" xmlns:ar="http://dif.fev1">
+<soap:Envelope xmlns:soap="{NS_SOAP}" xmlns:ar="{NS_AR}">
   <soap:Body>
     <ar:FECAESolicitar>
       <ar:Auth><ar:Token>{token}</ar:Token><ar:Sign>{sign}</ar:Sign><ar:Cuit>{cuit_num}</ar:Cuit></ar:Auth>
@@ -159,15 +166,20 @@ def emitir_factura_c_arca(cuit: str, punto_venta: int, token: str, sign: str, im
   </soap:Body>
 </soap:Envelope>"""
 
-    r_cae = requests.post(url_wsfe, data=soap_cae.encode("utf-8"), headers={"Content-Type": "text/xml; charset=utf-8", "SOAPAction": "http://dif.fev1"}, timeout=15)
+    r_cae = requests.post(
+        url_wsfe,
+        data=soap_cae.encode("utf-8"),
+        headers={"Content-Type": "text/xml; charset=utf-8", "SOAPAction": f"{NS_AR}FECAESolicitar"},
+        timeout=15
+    )
     xml_cae = ET.fromstring(r_cae.text)
-    resultado = xml_cae.findtext(".//{http://dif.fev1}Resultado")
+    resultado = xml_cae.findtext(f".//{{{NS_AR}}}Resultado")
 
     if resultado != "A":
-        obs = [o.text for o in xml_cae.findall(".//{http://dif.fev1}Msg") if o.text]
+        obs = [o.text for o in xml_cae.findall(f".//{{{NS_AR}}}Msg") if o.text]
         raise Exception("ARCA rechazó el comprobante: " + (" | ".join(obs) if obs else "Revisá Punto de Venta y Certificado"))
 
-    cae = xml_cae.findtext(".//{http://dif.fev1}CAE")
-    vto_raw = xml_cae.findtext(".//{http://dif.fev1}CAEFchVto") or ""
+    cae = xml_cae.findtext(f".//{{{NS_AR}}}CAE")
+    vto_raw = xml_cae.findtext(f".//{{{NS_AR}}}CAEFchVto") or ""
     vto_fmt = f"{vto_raw[:4]}-{vto_raw[4:6]}-{vto_raw[6:8]}" if len(vto_raw) == 8 else vto_raw
     return nuevo_nro, cae, vto_fmt
