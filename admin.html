@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin SaaS - Facturador ARCA</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background: #f0f4f8; color: #222; }
+        .login-box { max-width: 360px; margin: 80px auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); text-align: center; }
+        .contenedor { max-width: 1050px; margin: 0 auto; }
+        .resumen-top { background: #0d1b2a; color: white; padding: 20px; border-radius: 12px; margin-bottom: 20px; }
+        .grid-kpi { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 15px; }
+        .kpi { background: #1b263b; padding: 14px; border-radius: 8px; border-left: 4px solid #009ee3; }
+        .kpi small { color: #b0c4de; font-size: 12px; display: block; }
+        .kpi strong { font-size: 22px; color: #fff; margin-top: 4px; display: block; }
+        .caja { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        th, td { padding: 10px 8px; border-bottom: 1px solid #eee; text-align: left; }
+        th { background: #f8fafc; color: #475569; }
+        .badge { padding: 3px 8px; border-radius: 10px; font-size: 11px; font-weight: bold; }
+        .ok { background: #dcfce7; color: #166534; }
+        .venc { background: #fee2e2; color: #991b1b; }
+        input { width: 100%; padding: 10px; margin: 10px 0; border: 1px solid #ccc; border-radius: 6px; box-sizing: border-box; }
+        button { border: none; border-radius: 6px; padding: 8px 12px; cursor: pointer; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div id="vista-login" class="login-box">
+    <h2 style="color: #0d47a1; margin-top: 0;">👑 Panel Dueño SaaS</h2>
+    <p style="font-size: 13px; color: #666;">Facturador ARCA & Suscripciones</p>
+    <input type="password" id="clave-dueno" placeholder="Clave de Dueño" onkeydown="if(event.key==='Enter') entrar()">
+    <button onclick="entrar()" style="width:100%; background:#0d47a1; color:white; padding:11px;">Ingresar</button>
+</div>
+
+<div id="vista-panel" class="contenedor" style="display:none;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px;">
+        <h2 style="margin:0;">🧾 Control de Suscriptores - Facturador ARCA</h2>
+        <button onclick="salir()" style="background:#64748b; color:white;">Cerrar Sesión</button>
+    </div>
+
+    <div class="resumen-top">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+            <strong style="color:#38bdf8; font-size:16px;">📊 Métricas de Negocio</strong>
+            <button onclick="cargarAdmin()" style="background:#009ee3; color:white; font-size:12px;">🔄 Actualizar</button>
+        </div>
+        <div class="grid-kpi">
+            <div class="kpi"><small>Total Usuarios</small><strong id="k-total">0</strong></div>
+            <div class="kpi" style="border-color:#22c55e;"><small>Abonos Activos</small><strong id="k-activos" style="color:#4ade80;">0</strong></div>
+            <div class="kpi" style="border-color:#ef4444;"><small>Abonos Vencidos</small><strong id="k-vencidos" style="color:#f87171;">0</strong></div>
+            <div class="kpi" style="border-color:#f59e0b;"><small>Ingreso Mensual Est.</small><strong id="k-ingresos" style="color:#fbbf24;">$0</strong></div>
+        </div>
+    </div>
+
+    <div class="caja">
+        <h3 style="margin-top:0;">👥 Monotributistas Registrados</h3>
+        <table>
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Usuario / Email</th>
+                    <th>CUIT / Cat.</th>
+                    <th>ARCA</th>
+                    <th>Facturas</th>
+                    <th>Vence Abono</th>
+                    <th>Estado</th>
+                    <th>Acción</th>
+                </tr>
+            </thead>
+            <tbody id="tabla-usuarios"></tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+const API_URL = window.location.origin;
+let claveGuardada = sessionStorage.getItem("saas_admin_key") || "";
+
+if (claveGuardada) cargarAdmin();
+
+async function entrar() {
+    claveGuardada = document.getElementById("clave-dueno").value;
+    const ok = await cargarAdmin();
+    if (ok) sessionStorage.setItem("saas_admin_key", claveGuardada);
+    else alert("Clave incorrecta");
+}
+
+function salir() {
+    sessionStorage.removeItem("saas_admin_key");
+    location.reload();
+}
+
+async function cargarAdmin() {
+    const res = await fetch(`${API_URL}/admin/datos`, { headers: { "x-admin-key": claveGuardada } });
+    if (!res.ok) return false;
+    const data = await res.json();
+
+    document.getElementById("vista-login").style.display = "none";
+    document.getElementById("vista-panel").style.display = "block";
+
+    document.getElementById("k-total").innerText = data.total_usuarios;
+    document.getElementById("k-activos").innerText = data.activos;
+    document.getElementById("k-vencidos").innerText = data.vencidos;
+    document.getElementById("k-ingresos").innerText = `$${data.ingresos_mensuales_est.toLocaleString("es-AR")}`;
+
+    document.getElementById("tabla-usuarios").innerHTML = data.usuarios.length ? data.usuarios.map(u => `
+        <tr>
+            <td>#${u.id}</td>
+            <td><strong>${u.nombre}</strong><br><small style="color:#666;">${u.email}</small></td>
+            <td>${u.cuit}<br><small>Cat. ${u.categoria}</small></td>
+            <td>${u.modo_arca.toUpperCase()} ${u.tiene_cert ? '✅' : ''}</td>
+            <td>${u.cant_facturas} comp.<br><small>$${u.monto_facturado.toLocaleString("es-AR")}</small></td>
+            <td><strong>${u.vence_abono}</strong><br><small>Alta: ${u.fecha_alta}</small></td>
+            <td><span class="badge ${u.activo ? 'ok' : 'venc'}">${u.activo ? 'ACTIVO' : 'VENCIDO'}</span></td>
+            <td><button onclick="renovarUsuario(${u.id}, '${u.nombre}')" style="background:#16a34a; color:white; font-size:12px;">+30 días</button></td>
+        </tr>
+    `).join("") : `<tr><td colspan="8" style="text-align:center; color:#888; padding:20px;">Aún no hay usuarios registrados.</td></tr>`;
+    return true;
+}
+
+async function renovarUsuario(uid, nombre) {
+    if (!confirm(`¿Sumar 30 días de abono activo a ${nombre}?`)) return;
+    const res = await fetch(`${API_URL}/admin/renovar/${uid}`, {
+        method: "PUT",
+        headers: { "x-admin-key": claveGuardada }
+    });
+    if (res.ok) {
+        alert("✅ Abono renovado por 30 días");
+        cargarAdmin();
+    }
+}
+</script>
+</body>
+</html>
