@@ -357,3 +357,48 @@ def guardar_certificado_arca(uid: int, datos: ConfigArca):
     else:
         c.execute("UPDATE usuarios SET modo_arca = ? WHERE id = ?", (datos.modo_arca, uid))
     return {"ok": True}
+@app.get("/admin")
+def ver_panel_admin_saas():
+    return FileResponse("admin.html")
+
+@app.get("/admin/datos")
+def obtener_datos_admin(x_admin_key: Optional[str] = Header(None)):
+    if x_admin_key != CLAVE_DUENO:
+        raise HTTPException(status_code=401, detail="Clave de dueño inválida")
+    c = TursoCursor()
+    c.execute("SELECT id, nombre, email, cuit, punto_venta, categoria, vence_abono, fecha_alta, modo_arca, cert_pem FROM usuarios ORDER BY id DESC")
+    usuarios = c.fetchall()
+    c.execute("SELECT usuario_id, COUNT(*) as cant, COALESCE(SUM(importe), 0) as total FROM comprobantes GROUP BY usuario_id")
+    stats_comp = {row["usuario_id"]: row for row in c.fetchall()}
+
+    hoy = datetime.now().strftime("%Y-%m-%d")
+    lista = []
+    activos = 0
+    for u in usuarios:
+        es_activo = (u["vence_abono"] or "") >= hoy
+        if es_activo:
+            activos += 1
+        st = stats_comp.get(u["id"], {"cant": 0, "total": 0})
+        lista.append({
+            "id": u["id"],
+            "nombre": u["nombre"],
+            "email": u["email"],
+            "cuit": u["cuit"] or "-",
+            "categoria": u["categoria"] or "A",
+            "vence_abono": u["vence_abono"],
+            "fecha_alta": u["fecha_alta"],
+            "activo": es_activo,
+            "modo_arca": u.get("modo_arca") or "simulado",
+            "tiene_cert": bool(u.get("cert_pem")),
+            "cant_facturas": st["cant"],
+            "monto_facturado": st["total"]
+        })
+
+    return {
+        "precio_abono": PRECIO_SUSCRIPCION,
+        "total_usuarios": len(lista),
+        "activos": activos,
+        "vencidos": len(lista) - activos,
+        "ingresos_mensuales_est": activos * PRECIO_SUSCRIPCION,
+        "usuarios": lista
+    }
