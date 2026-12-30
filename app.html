@@ -87,6 +87,18 @@
             </div>
             <button class="btn-azul" onclick="guardarFiscal()">Guardar Configuración</button>
         </div>
+        <div class="card">
+            <h3 style="margin-top: 0;">🔗 Conexión Oficial con ARCA</h3>
+            <small id="estado-cert" style="display:block; margin-bottom:8px; color:#555;">Estado: Modo Simulado (sin certificado)</small>
+            <select id="cfg-modo-arca">
+                <option value="simulado">Modo Simulado (Pruebas rápidas)</option>
+                <option value="homologacion">ARCA Homologación (Pruebas oficiales)</option>
+                <option value="produccion">ARCA Producción (Facturas C reales)</option>
+            </select>
+            <button class="btn-gris" onclick="generarCSR()">1. Generar y Descargar Pedido (.csr)</button>
+            <textarea id="cfg-cert-pem" rows="4" placeholder="2. Pegá aquí el contenido de tu certificado (.crt) descargado de ARCA" style="width:100%; margin-top:8px; padding:8px; border:1px solid #ccc; border-radius:8px; font-size:12px; box-sizing:border-box;"></textarea>
+            <button class="btn-azul" onclick="guardarCertificadoArca()">3. Guardar Certificado y Modo</button>
+        </div>      
 
         <div class="card">
             <h3 style="margin-top: 0;">📄 Mis Comprobantes Emitidos</h3>
@@ -156,6 +168,9 @@ async function cargarResumen() {
     document.getElementById("cfg-pv").value = u.punto_venta || 1;
     document.getElementById("cfg-cat").value = u.categoria || "A";
     document.getElementById("lbl-cat").innerText = u.categoria;
+    document.getElementById("cfg-modo-arca").value = u.modo_arca || "simulado";
+    document.getElementById("estado-cert").innerText = u.tiene_cert ? `✅ Certificado cargado · Modo: ${u.modo_arca.toUpperCase()}` : "⚠️ Sin certificado (.crt) cargado";
+
     const banner = document.getElementById("banner-abono");
     const botonPagar = `<button onclick="pagarAbono()" style="margin-top:8px; background:#009ee3; color:white; padding:10px; border-radius:8px; font-size:14px;">💳 Pagar / Renovar 30 días ($${u.precio_abono.toLocaleString("es-AR")})</button>`;
     if (u.activo) {
@@ -226,6 +241,39 @@ async function crearFactura() {
         window.location.href = data.init_point;
     } else {
         alert(data.detail || "No se pudo iniciar el pago");
+    }
+}
+async function generarCSR() {
+    const res = await fetch(`${API_URL}/usuarios/${usuarioActual.id}/arca/generar-csr`, { method: "POST" });
+    const data = await res.json();
+    if (res.ok && data.csr) {
+        const blob = new Blob([data.csr], { type: "application/pkcs10" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = `pedido_arca_${usuarioActual.cuit || 'monotributo'}.csr`;
+        a.click();
+        alert("✅ Archivo .csr descargado. Subilo en ARCA (Administración de Certificados Digitales) para obtener tu .crt.");
+    } else {
+        alert(data.detail || "No se pudo generar el CSR");
+    }
+}
+
+async function guardarCertificadoArca() {
+    const body = {
+        modo_arca: document.getElementById("cfg-modo-arca").value,
+        cert_pem: document.getElementById("cfg-cert-pem").value
+    };
+    const res = await fetch(`${API_URL}/usuarios/${usuarioActual.id}/arca/certificado`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+    });
+    if (res.ok) {
+        document.getElementById("cfg-cert-pem").value = "";
+        alert("✅ Configuración de ARCA guardada correctamente");
+        cargarResumen();
+    } else {
+        alert("Error al guardar el certificado");
     }
 }
 
