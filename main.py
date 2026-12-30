@@ -4,7 +4,7 @@ import hashlib
 from datetime import datetime, timedelta
 from typing import Optional
 import requests
-from fastapi import FastAPI, HTTPException, Header
+from fastapi import FastAPI, HTTPException, Header, Request
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -16,6 +16,7 @@ TURSO_URL = os.getenv("TURSO_URL", "").replace("libsql://", "https://")
 TURSO_TOKEN = os.getenv("TURSO_TOKEN", "")
 CLAVE_DUENO = os.getenv("ADMIN_PASSWORD", "admin1234")
 PRECIO_SUSCRIPCION = float(os.getenv("PRECIO_ABONO", "8500"))
+MP_ACCESS_TOKEN = os.getenv("MP_ACCESS_TOKEN", "")
 sesion_http = requests.Session()
 
 class TursoCursor:
@@ -232,3 +233,69 @@ def renovar_manual(uid: int, x_admin_key: Optional[str] = Header(None)):
     nuevo_vto = (datetime.now() + timedelta(days=30)).strftime("%Y-%m-%d")
     c.execute("UPDATE usuarios SET vence_abono = ? WHERE id = ?", (nuevo_vto, uid))
     return {"ok": True, "vence_abono": nuevo_vto}
+@app.post("/pagos/crear/{uid}")
+def crear_link_pago(uid: int, request: Request):
+    if not MP_ACCESS_TOKEN:
+        raise HTTPException(status_code=500, detail="Falta configurar MP_ACCESS_TOKEN en Render")
+    c = TursoCursor()
+    c.execute("SELECT email, nombre FROM usuarios WHERE id = ?", (uid,))
+    u = c.fetchone()
+    if not u:
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+
+    base_url = str(request.base_url).rstrip("/").replace("http://", "https://")
+    payload = {
+        "items": [{
+            "title": "Abono Mensual Facturador ARCA (30 días)",
+            "quantity": 1,
+            "unit_price": PRECIO_SUSCRIPCION,
+            "currency_id": "ARS"
+        }],
+        "payer": {"email": u["email"]},
+        "external_reference": str(uid),
+        "back_urls": {"success": base_url, "failure": base_url, "pending": base_url},
+        "auto_return": "approved",
+        "notification_url": f"{base_url}/webhook/mercadopago"
+    }
+    res = sesion_http.post(
+        "https://mercadopago.com",
+        headers={"Authorization": f"Bearer {MP_ACCESS_TOKEN}", "Content-Type": "application/json"},
+        json=payload,
+        timeout=10
+    )
+    data = res.json()
+    if res.status_code not in (200, 201):
+        raise HTTPException(status_code=400, detail="Error al conectar con Mercado Pago")
+    return {"init_point": data.get("init_point")}
+
+@app.post("/webhook/mercadopago")
+async def webhook_mercadopago(request: Request):
+    params = dict(request.query_params)
+    body = {}
+    try:
+        body = await request.json()
+    except Exception:
+        pass
+
+    payment_id = params.get("data.id") or params.get("id") or (body.get("data") or {}).get("id")
+    tipo = params.get("type") or params.get("topic") or body.get("type")
+
+    if tipo == "payment" and payment_id and MP_ACCESS_TOKEN:
+        res = sesion_http.get(
+            f"https://mercadopago.com{payment_id}",
+            headers={"Authorization": f"Bearer {MP_ACCESS_TOKEN}"},
+            timeout=10
+        )
+        if res.status_code == 200:
+            pago = res.json()
+            if pago.get("status") == "approved" and pago.get("external_reference"):
+                uid = int(pago["external_reference"])
+                c = TursoCursor()
+                c.execute("SELECT vence_abono FROM usuarios WHERE id = ?", (uid,))
+                u = c.fetchone()
+                if u:
+                    hoy = datetime.now().strftime("%Y-%m-%d")
+                    base_fecha = datetime.strptime(max(u["vence_abono"], hoy), "%Y-%m-%d")
+                    nuevo_vto = (base_fecha + timedelta(days=30)).strftime("%Y-%m-%d")
+                    c.execute("UPDATE usuarios SET vence_abono = ? WHERE id = ?", (nuevo_vto, uid))
+    return {"ok": True}
