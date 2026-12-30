@@ -34,6 +34,9 @@
             <input type="password" id="l-pass" placeholder="Tu contraseña">
             <button class="btn-azul" onclick="iniciarSesion()">Ingresar</button>
             <button class="btn-gris" onclick="mostrarRegistro(true)">Crear cuenta nueva (7 días gratis)</button>
+            <div style="text-align:center; margin-top:10px;">
+                <a href="#" onclick="mostrarRecupero(true); return false;" style="font-size:13px; color:#1565c0; text-decoration:none;">¿Olvidaste tu contraseña?</a>
+            </div>
         </div>
 
         <div id="form-registro" style="display: none;">
@@ -43,6 +46,14 @@
             <input type="password" id="r-pass" placeholder="Creá una contraseña">
             <button class="btn-verde" onclick="registrarCuenta()">Comenzar Prueba Gratis</button>
             <button class="btn-gris" onclick="mostrarRegistro(false)">Ya tengo cuenta</button>
+        </div>
+
+        <div id="form-recupero" style="display: none;">
+            <input type="email" id="rec-email" placeholder="Tu correo registrado">
+            <input type="text" id="rec-cuit" placeholder="Tu CUIT (para verificar identidad)">
+            <input type="password" id="rec-pass" placeholder="Nueva contraseña">
+            <button class="btn-azul" onclick="enviarRecupero()">Cambiar Contraseña</button>
+            <button class="btn-gris" onclick="mostrarRecupero(false)">Volver al inicio</button>
         </div>
     </div>
 
