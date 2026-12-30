@@ -363,7 +363,7 @@ def crear_csr_usuario(uid: int):
     if not u or not u.get("cuit"):
         raise HTTPException(status_code=400, detail="Primero guardá tu CUIT en Mis Datos Fiscales")
     key_pem, csr_pem = generar_clave_y_csr(u["cuit"], u["nombre"])
-    c.execute("UPDATE usuarios SET key_pem = ?, wsaa_token = '', wsaa_sign = '', wsaa_exp = '' WHERE id = ?", (cifrar_dato(key_pem), uid)
+    c.execute("UPDATE usuarios SET key_pem = ?, wsaa_token = '', wsaa_sign = '', wsaa_exp = '' WHERE id = ?", (cifrar_dato(key_pem), uid))
     return {"csr": csr_pem}
 
 @app.put("/usuarios/{uid}/arca/certificado")
