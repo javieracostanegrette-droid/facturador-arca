@@ -16,7 +16,7 @@ TURSO_URL = os.getenv("TURSO_URL", "").replace("libsql://", "https://")
 TURSO_TOKEN = os.getenv("TURSO_TOKEN", "")
 CLAVE_DUENO = os.getenv("ADMIN_PASSWORD", "admin1234")
 PRECIO_SUSCRIPCION = float(os.getenv("PRECIO_ABONO", "8500"))
-MP_ACCESS_TOKEN = os.getenv("MP_ACCESS_TOKEN", "")
+MP_ACCESS_TOKEN = os.getenv("MP_ACCESS_TOKEN", "").strip()
 sesion_http = requests.Session()
 
 class TursoCursor:
