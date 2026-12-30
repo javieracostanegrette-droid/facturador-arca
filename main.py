@@ -377,6 +377,37 @@ def guardar_certificado_arca(uid: int, datos: ConfigArca):
     else:
         c.execute("UPDATE usuarios SET modo_arca = ? WHERE id = ?", (datos.modo_arca, uid))
     return {"ok": True}
+
+class RecuperoPass(BaseModel):
+    email: str
+    cuit: str
+    nueva_password: str
+
+class ResetAdminPass(BaseModel):
+    nueva_password: str
+
+@app.post("/recuperar-password")
+def recuperar_password(datos: RecuperoPass):
+    cuit_limpio = "".join(filter(str.isdigit, datos.cuit))
+    if len(cuit_limpio) < 8:
+        raise HTTPException(status_code=400, detail="Ingresá un CUIT válido")
+    c = TursoCursor()
+    c.execute("SELECT id, cuit FROM usuarios WHERE email = ?", (datos.email.strip().lower(),))
+    u = c.fetchone()
+    if not u or "".join(filter(str.isdigit, u["cuit"] or "")) != cuit_limpio:
+        raise HTTPException(status_code=400, detail="El correo y el CUIT no coinciden con ninguna cuenta")
+    c.execute("UPDATE usuarios SET password_hash = ? WHERE id = ?", (hash_pass(datos.nueva_password), u["id"]))
+    return {"mensaje": "✅ Contraseña actualizada. Ya podés ingresar."}
+
+@app.put("/admin/reset-pass/{uid}")
+def reset_pass_admin(uid: int, datos: ResetAdminPass, x_admin_key: Optional[str] = Header(None)):
+    if x_admin_key != CLAVE_DUENO:
+        raise HTTPException(status_code=401, detail="Clave de dueño inválida")
+    c = TursoCursor()
+    c.execute("UPDATE usuarios SET password_hash = ? WHERE id = ?", (hash_pass(datos.nueva_password), uid))
+    return {"ok": True}
+
+    return {"ok": True}
 @app.get("/admin")
 def ver_panel_admin_saas():
     return FileResponse("admin.html")
