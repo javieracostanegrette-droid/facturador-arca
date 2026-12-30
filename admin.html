@@ -112,7 +112,11 @@ async function cargarAdmin() {
             <td>${u.cant_facturas} comp.<br><small>$${u.monto_facturado.toLocaleString("es-AR")}</small></td>
             <td><strong>${u.vence_abono}</strong><br><small>Alta: ${u.fecha_alta}</small></td>
             <td><span class="badge ${u.activo ? 'ok' : 'venc'}">${u.activo ? 'ACTIVO' : 'VENCIDO'}</span></td>
-            <td><button onclick="renovarUsuario(${u.id}, '${u.nombre}')" style="background:#16a34a; color:white; font-size:12px;">+30 días</button></td>
+            <td>
+                <button onclick="renovarUsuario(${u.id}, '${u.nombre}')" style="background:#16a34a; color:white; font-size:12px;">+30 días</button>
+                <button onclick="blanquearClave(${u.id}, '${u.nombre}')" style="background:#0284c7; color:white; font-size:12px; margin-top:4px;">🔑 Clave</button>
+            </td>
+
         </tr>
     `).join("") : `<tr><td colspan="8" style="text-align:center; color:#888; padding:20px;">Aún no hay usuarios registrados.</td></tr>`;
     return true;
@@ -129,6 +133,17 @@ async function renovarUsuario(uid, nombre) {
         cargarAdmin();
     }
 }
+    async function blanquearClave(uid, nombre) {
+    const nueva = prompt(`Escribí la nueva contraseña temporal para ${nombre}:`);
+    if (!nueva || nueva.length < 4) return;
+    const res = await fetch(`${API_URL}/admin/reset-pass/${uid}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "x-admin-key": claveGuardada },
+        body: JSON.stringify({ nueva_password: nueva })
+    });
+    if (res.ok) alert(`✅ Contraseña de ${nombre} actualizada a: ${nueva}`);
+}
+
 </script>
 </body>
 </html>
