@@ -263,9 +263,9 @@ def crear_link_pago(uid: int, request: Request):
         json=payload,
         timeout=10
     )
-    data = res.json()
     if res.status_code not in (200, 201):
-        raise HTTPException(status_code=400, detail="Error al conectar con Mercado Pago")
+        raise HTTPException(status_code=400, detail=f"Mercado Pago ({res.status_code}): {res.text[:150]}")
+    data = res.json()
     return {"init_point": data.get("init_point")}
 
 @app.post("/webhook/mercadopago")
