@@ -187,15 +187,21 @@ async function cargarResumen() {
     document.getElementById("barra-progreso").style.width = `${pct}%`;
     document.getElementById("lbl-tope-info").innerText = `Usaste el ${pct}% de tu tope anual ($${tope.toLocaleString("es-AR")})`;
 
-    document.getElementById("lista-comprobantes").innerHTML = data.comprobantes.length ? data.comprobantes.map(c => `
+    window._ultimosComprobantes = data.comprobantes;
+    window._usuarioFactura = u;
+    document.getElementById("lista-comprobantes").innerHTML = data.comprobantes.length ? data.comprobantes.map((c, idx) => `
         <div class="item-comp">
             <div>
                 <strong>Factura C #${String(u.punto_venta).padStart(4, '0')}-${String(c.numero_comprobante).padStart(8, '0')}</strong><br>
                 <small style="color:#666;">${c.fecha} · ${c.receptor_nombre} · CAE: ${c.cae}</small>
             </div>
-            <strong style="color:#2e7d32;">$${c.importe.toLocaleString("es-AR")}</strong>
+            <div style="text-align:right;">
+                <strong style="color:#2e7d32; display:block;">$${c.importe.toLocaleString("es-AR")}</strong>
+                <button onclick="abrirFacturaPDF(${idx})" style="width:auto; padding:4px 10px; font-size:12px; background:#0d47a1; color:white; margin-top:4px;">📄 PDF / QR</button>
+            </div>
         </div>
     `).join("") : `<p style="color:#888; text-align:center;">Todavía no emitiste facturas.</p>`;
+
 }
 
 async function guardarFiscal() {
@@ -276,6 +282,119 @@ async function guardarCertificadoArca() {
         alert("Error al guardar el certificado");
     }
 }
+function abrirFacturaPDF(idx) {
+    const c = window._ultimosComprobantes[idx];
+    const u = window._usuarioFactura;
+    const cuitNum = Number(String(u.cuit || "0").replace(/\D/g, "")) || 0;
+    const docNum = Number(String(c.receptor_doc || "0").replace(/\D/g, "")) || 0;
+    const tipoDocRec = String(docNum).length === 11 ? 80 : (docNum > 0 ? 96 : 99);
+
+    const qrJson = JSON.stringify({
+        ver: 1,
+        fecha: c.fecha,
+        cuit: cuitNum,
+        ptoVta: Number(u.punto_venta || 1),
+        tipoCmp: 11,
+        nroCmp: Number(c.numero_comprobante),
+        importe: Number(c.importe),
+        moneda: "PES",
+        ctz: 1,
+        tipoDocRec: tipoDocRec,
+        nroDocRec: docNum,
+        tipoCodAut: "E",
+        codAut: Number(String(c.cae).replace(/\D/g, "")) || 0
+    });
+    const urlArcaQR = "https://www.afip." + "gob.ar/fe/qr/?p=" + btoa(qrJson);
+    const imgQR = "https://api.qrserver." + "com/v1/create-qr-code/?size=130x130&data=" + encodeURIComponent(urlArcaQR);
+
+    const pvStr = String(u.punto_venta).padStart(4, "0");
+    const nroStr = String(c.numero_comprobante).padStart(8, "0");
+
+    const win = window.open("", "_blank");
+    win.document.write(`
+        <!DOCTYPE html>
+        <html lang="es">
+        <head>
+            <meta charset="UTF-8">
+            <title>Factura C ${pvStr}-${nroStr}</title>
+            <style>
+                body { font-family: Arial, sans-serif; color: #222; margin: 25px; }
+                .hoja { max-width: 720px; margin: 0 auto; border: 2px solid #222; padding: 20px; }
+                .encabezado { display: flex; justify-content: space-between; border-bottom: 2px solid #222; padding-bottom: 15px; position: relative; }
+                .letra-c { width: 52px; height: 52px; border: 2px solid #222; font-size: 32px; font-weight: bold; text-align: center; line-height: 52px; background: #f8f8f8; margin: 0 auto; }
+                .caja-datos { border-bottom: 1px solid #999; padding: 12px 0; font-size: 14px; }
+                table { width: 100%; border-collapse: collapse; margin-top: 15px; font-size: 14px; }
+                th, td { border: 1px solid #ccc; padding: 10px; text-align: left; }
+                th { background: #f0f0f0; }
+                .pie { display: flex; justify-content: space-between; align-items: center; margin-top: 25px; padding-top: 15px; border-top: 2px solid #222; }
+                @media print { .no-print { display: none; } }
+            </style>
+        </head>
+        <body>
+            <div class="no-print" style="text-align:center; margin-bottom:15px;">
+                <button onclick="window.print()" style="background:#0d47a1; color:white; border:none; padding:10px 20px; border-radius:6px; font-size:15px; cursor:pointer; font-weight:bold;">🖨️ Guardar como PDF / Imprimir</button>
+            </div>
+            <div class="hoja">
+                <div class="encabezado">
+                    <div style="width:42%;">
+                        <h2 style="margin:0 0 6px 0;">${u.nombre}</h2>
+                        <div><b>Condición IVA:</b> Responsable Monotributo</div>
+                        <div><b>Categoría:</b> ${u.categoria}</div>
+                    </div>
+                    <div style="width:16%; text-align:center;">
+                        <div class="letra-c">C</div>
+                        <small style="font-size:10px;">COD. 011</small>
+                    </div>
+                    <div style="width:42%; text-align:right;">
+                        <h2 style="margin:0 0 6px 0;">FACTURA</h2>
+                        <div><b>Punto de Venta:</b> ${pvStr} &nbsp; <b>Comp. Nro:</b> ${nroStr}</div>
+                        <div><b>Fecha de Emisión:</b> ${c.fecha}</div>
+                        <div><b>CUIT:</b> ${u.cuit || 'Sin informar'}</div>
+                    </div>
+                </div>
+                <div class="caja-datos">
+                    <div><b>Cliente / Receptor:</b> ${c.receptor_nombre}</div>
+                    <div><b>CUIT / DNI Receptor:</b> ${c.receptor_doc && c.receptor_doc !== '0' ? c.receptor_doc : 'Consumidor Final'}</div>
+                    <div><b>Condición de Venta:</b> Contado / Transferencia</div>
+                </div>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Descripción / Concepto</th>
+                            <th style="width:90px; text-align:center;">Cant.</th>
+                            <th style="width:130px; text-align:right;">Subtotal</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>${c.concepto}</td>
+                            <td style="text-align:center;">1,00</td>
+                            <td style="text-align:right;">$${Number(c.importe).toLocaleString("es-AR", {minimumFractionDigits: 2})}</td>
+                        </tr>
+                    </tbody>
+                </table>
+                <div style="text-align:right; font-size:18px; margin-top:15px;">
+                    <strong>Importe Total: $${Number(c.importe).toLocaleString("es-AR", {minimumFractionDigits: 2})}</strong>
+                </div>
+                <div class="pie">
+                    <div style="display:flex; align-items:center; gap:12px;">
+                        <img src="${imgQR}" alt="QR ARCA" style="width:115px; height:115px; border:1px solid #ccc;">
+                        <div style="font-size:11px; color:#555; max-width:260px;">
+                            <strong>Comprobante Autorizado</strong><br>
+                            Verificable mediante código QR oficial de ARCA.
+                        </div>
+                    </div>
+                    <div style="text-align:right; font-size:13px;">
+                        <div><strong>CAE N°:</strong> ${c.cae}</div>
+                        <div><strong>Fecha de Vto. de CAE:</strong> ${c.vto_cae}</div>
+                    </div>
+                </div>
+            </div>
+        </body>
+        </html>
+    `);
+    win.document.close();
+}   
 
 </script>
 </body>
