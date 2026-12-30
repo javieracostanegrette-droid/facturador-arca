@@ -10,7 +10,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import base64
 from cryptography.fernet import Fernet
-
 _secret_raw = os.getenv("ENCRYPTION_SECRET", "FacturadorArcaSeguro2026Clave32=").encode("utf-8")
 _fernet_key = base64.urlsafe_b64encode(hashlib.sha256(_secret_raw).digest())
 cifrador = Fernet(_fernet_key)
@@ -258,7 +257,8 @@ def emitir_comprobante(comp: NuevoComprobante):
             exp = u.get("wsaa_exp") or ""
             ahora_iso = datetime.now().isoformat()
             if not token or not exp or exp[:19] <= ahora_iso[:19]:
-                token, sign, exp = obtener_ticket_wsaa(u["cert_pem"], u["key_pem"], modo)
+                token, sign, exp = obtener_ticket_wsaa(u["cert_pem"], descifrar_dato(u["key_pem"]), modo)
+
                 c.execute("UPDATE usuarios SET wsaa_token = ?, wsaa_sign = ?, wsaa_exp = ? WHERE id = ?", (token, sign, exp, comp.usuario_id))
             nro, cae_final, vto_cae = emitir_factura_c_arca(
                 u["cuit"], int(u.get("punto_venta") or 1), token, sign, comp.importe, comp.receptor_doc, modo
