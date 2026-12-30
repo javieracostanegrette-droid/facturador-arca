@@ -8,6 +8,7 @@ from fastapi import FastAPI, HTTPException, Header, Request
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+from arca_ws import generar_clave_y_csr, obtener_ticket_wsaa, emitir_factura_c_arca
 
 app = FastAPI(title="Facturador ARCA SaaS")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
@@ -103,6 +104,18 @@ def iniciar_db():
             vto_cae TEXT NOT NULL
         )
     """)
+        for col_sql in [
+        "ALTER TABLE usuarios ADD COLUMN modo_arca TEXT DEFAULT 'simulado'",
+        "ALTER TABLE usuarios ADD COLUMN cert_pem TEXT DEFAULT ''",
+        "ALTER TABLE usuarios ADD COLUMN key_pem TEXT DEFAULT ''",
+        "ALTER TABLE usuarios ADD COLUMN wsaa_token TEXT DEFAULT ''",
+        "ALTER TABLE usuarios ADD COLUMN wsaa_sign TEXT DEFAULT ''",
+        "ALTER TABLE usuarios ADD COLUMN wsaa_exp TEXT DEFAULT ''"
+    ]:
+        try:
+            c.execute(col_sql)
+        except Exception:
+            pass
 
 try:
     iniciar_db()
@@ -197,7 +210,9 @@ def obtener_resumen(uid: int):
             "categoria": u["categoria"],
             "vence_abono": u["vence_abono"],
             "activo": activo,
-            "precio_abono": PRECIO_SUSCRIPCION
+            "precio_abono": PRECIO_SUSCRIPCION,
+             "modo_arca": u.get("modo_arca") or "simulado",
+            "tiene_cert": bool(u.get("cert_pem"))    
         },
         "total_facturado": total_facturado,
         "comprobantes": lista
@@ -214,16 +229,33 @@ def emitir_comprobante(comp: NuevoComprobante):
     if u["vence_abono"] < hoy:
         raise HTTPException(status_code=403, detail="Tu abono mensual está vencido. Renuévalo para seguir facturando.")
 
-    c.execute("SELECT COUNT(*) as cant FROM comprobantes WHERE usuario_id = ?", (comp.usuario_id,))
-    nro = c.fetchone()["cant"] + 1
-    cae_simulado = f"74{datetime.now().strftime('%m%d%H%M%S')}"
-    vto_cae = (datetime.now() + timedelta(days=10)).strftime("%Y-%m-%d")
+    modo = u.get("modo_arca") or "simulado"
+    if modo in ("homologacion", "produccion"):
+        if not u.get("cuit") or not u.get("cert_pem") or not u.get("key_pem"):
+            raise HTTPException(status_code=400, detail="Falta cargar tu CUIT, Clave Privada o Certificado (.crt) de ARCA")
+        try:
+            token, sign = u.get("wsaa_token") or "", u.get("wsaa_sign") or ""
+            exp = u.get("wsaa_exp") or ""
+            ahora_iso = datetime.now().isoformat()
+            if not token or not exp or exp[:19] <= ahora_iso[:19]:
+                token, sign, exp = obtener_ticket_wsaa(u["cert_pem"], u["key_pem"], modo)
+                c.execute("UPDATE usuarios SET wsaa_token = ?, wsaa_sign = ?, wsaa_exp = ? WHERE id = ?", (token, sign, exp, comp.usuario_id))
+            nro, cae_final, vto_cae = emitir_factura_c_arca(
+                u["cuit"], int(u.get("punto_venta") or 1), token, sign, comp.importe, comp.receptor_doc, modo
+            )
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=str(e))
+    else:
+        c.execute("SELECT COUNT(*) as cant FROM comprobantes WHERE usuario_id = ?", (comp.usuario_id,))
+        nro = c.fetchone()["cant"] + 1
+        cae_final = f"74{datetime.now().strftime('%m%d%H%M%S')}"
+        vto_cae = (datetime.now() + timedelta(days=10)).strftime("%Y-%m-%d")
 
     c.execute(
         "INSERT INTO comprobantes (usuario_id, numero_comprobante, fecha, concepto, receptor_doc, receptor_nombre, importe, cae, vto_cae) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (comp.usuario_id, nro, hoy, comp.concepto.strip(), comp.receptor_doc.strip(), comp.receptor_nombre.strip(), comp.importe, cae_simulado, vto_cae)
+        (comp.usuario_id, nro, hoy, comp.concepto.strip(), comp.receptor_doc.strip(), comp.receptor_nombre.strip(), comp.importe, cae_final, vto_cae)
     )
-    return {"mensaje": "Factura C emitida", "numero": nro, "cae": cae_simulado}
+    return {"mensaje": f"Factura C emitida ({modo})", "numero": nro, "cae": cae_final}
 
 @app.put("/admin/renovar/{uid}")
 def renovar_manual(uid: int, x_admin_key: Optional[str] = Header(None)):
@@ -298,4 +330,30 @@ async def webhook_mercadopago(request: Request):
                     base_fecha = datetime.strptime(max(u["vence_abono"], hoy), "%Y-%m-%d")
                     nuevo_vto = (base_fecha + timedelta(days=30)).strftime("%Y-%m-%d")
                     c.execute("UPDATE usuarios SET vence_abono = ? WHERE id = ?", (nuevo_vto, uid))
+    return {"ok": True}
+class ConfigArca(BaseModel):
+    modo_arca: str
+    cert_pem: str = ""
+
+@app.post("/usuarios/{uid}/arca/generar-csr")
+def crear_csr_usuario(uid: int):
+    c = TursoCursor()
+    c.execute("SELECT nombre, cuit FROM usuarios WHERE id = ?", (uid,))
+    u = c.fetchone()
+    if not u or not u.get("cuit"):
+        raise HTTPException(status_code=400, detail="Primero guardá tu CUIT en Mis Datos Fiscales")
+    key_pem, csr_pem = generar_clave_y_csr(u["cuit"], u["nombre"])
+    c.execute("UPDATE usuarios SET key_pem = ?, wsaa_token = '', wsaa_sign = '', wsaa_exp = '' WHERE id = ?", (key_pem, uid))
+    return {"csr": csr_pem}
+
+@app.put("/usuarios/{uid}/arca/certificado")
+def guardar_certificado_arca(uid: int, datos: ConfigArca):
+    c = TursoCursor()
+    if datos.cert_pem.strip():
+        c.execute(
+            "UPDATE usuarios SET modo_arca = ?, cert_pem = ?, wsaa_token = '', wsaa_sign = '', wsaa_exp = '' WHERE id = ?",
+            (datos.modo_arca, datos.cert_pem.strip(), uid)
+        )
+    else:
+        c.execute("UPDATE usuarios SET modo_arca = ? WHERE id = ?", (datos.modo_arca, uid))
     return {"ok": True}
