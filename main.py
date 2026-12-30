@@ -8,6 +8,26 @@ from fastapi import FastAPI, HTTPException, Header, Request
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+import base64
+from cryptography.fernet import Fernet
+
+_secret_raw = os.getenv("ENCRYPTION_SECRET", "FacturadorArcaSeguro2026Clave32=").encode("utf-8")
+_fernet_key = base64.urlsafe_b64encode(hashlib.sha256(_secret_raw).digest())
+cifrador = Fernet(_fernet_key)
+
+def cifrar_dato(texto: str) -> str:
+    if not texto:
+        return ""
+    return cifrador.encrypt(texto.encode("utf-8")).decode("utf-8")
+
+def descifrar_dato(texto: str) -> str:
+    if not texto:
+        return ""
+    try:
+        return cifrador.decrypt(texto.encode("utf-8")).decode("utf-8")
+    except Exception:
+        return texto
+
 from arca_ws import generar_clave_y_csr, obtener_ticket_wsaa, emitir_factura_c_arca
 
 app = FastAPI(title="Facturador ARCA SaaS")
@@ -343,7 +363,7 @@ def crear_csr_usuario(uid: int):
     if not u or not u.get("cuit"):
         raise HTTPException(status_code=400, detail="Primero guardá tu CUIT en Mis Datos Fiscales")
     key_pem, csr_pem = generar_clave_y_csr(u["cuit"], u["nombre"])
-    c.execute("UPDATE usuarios SET key_pem = ?, wsaa_token = '', wsaa_sign = '', wsaa_exp = '' WHERE id = ?", (key_pem, uid))
+    c.execute("UPDATE usuarios SET key_pem = ?, wsaa_token = '', wsaa_sign = '', wsaa_exp = '' WHERE id = ?", (cifrar_dato(key_pem), uid)
     return {"csr": csr_pem}
 
 @app.put("/usuarios/{uid}/arca/certificado")
