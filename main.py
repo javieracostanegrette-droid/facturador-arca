@@ -27,7 +27,7 @@ def descifrar_dato(texto: str) -> str:
     except Exception:
         return texto
 
-from arca_ws import generar_clave_y_csr, obtener_ticket_wsaa, emitir_factura_c_arca
+from arca_ws import generar_clave_y_csr, obtener_ticket_wsaa, emitir_factura_c_arca, emitir_nota_credito_c_arca
 
 app = FastAPI(title="Facturador ARCA SaaS")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
@@ -130,6 +130,9 @@ def iniciar_db():
         "ALTER TABLE usuarios ADD COLUMN wsaa_token TEXT DEFAULT ''",
         "ALTER TABLE usuarios ADD COLUMN wsaa_sign TEXT DEFAULT ''",
         "ALTER TABLE usuarios ADD COLUMN wsaa_exp TEXT DEFAULT ''"
+        "ALTER TABLE comprobantes ADD COLUMN tipo_cbte INTEGER DEFAULT 11",
+        "ALTER TABLE comprobantes ADD COLUMN anulada INTEGER DEFAULT 0",
+        
     ]:
         try:
             c.execute(col_sql)
@@ -217,7 +220,7 @@ def obtener_resumen(uid: int):
         raise HTTPException(status_code=404, detail="Usuario no encontrado")
     c.execute("SELECT * FROM comprobantes WHERE usuario_id = ? ORDER BY id DESC", (uid,))
     lista = c.fetchall()
-    total_facturado = sum(item["importe"] for item in lista)
+    total_facturado = sum((-item["importe"] if (item.get("tipo_cbte") or 11) == 13 else item["importe"]) for item in lista)
     hoy = datetime.now().strftime("%Y-%m-%d")
     activo = u["vence_abono"] >= hoy
     return {
@@ -266,7 +269,7 @@ def emitir_comprobante(comp: NuevoComprobante):
         except Exception as e:
             raise HTTPException(status_code=400, detail=str(e))
     else:
-        c.execute("SELECT COUNT(*) as cant FROM comprobantes WHERE usuario_id = ?", (comp.usuario_id,))
+        c.execute("SELECT COUNT(*) as cant FROM comprobantes WHERE usuario_id = ? AND COALESCE(tipo_cbte, 11) = 11", (comp.usuario_id,))
         nro = c.fetchone()["cant"] + 1
         cae_final = f"74{datetime.now().strftime('%m%d%H%M%S')}"
         vto_cae = (datetime.now() + timedelta(days=10)).strftime("%Y-%m-%d")
@@ -453,3 +456,46 @@ def obtener_datos_admin(x_admin_key: Optional[str] = Header(None)):
         "ingresos_mensuales_est": activos * PRECIO_SUSCRIPCION,
         "usuarios": lista
     }
+@app.post("/comprobantes/{cid}/anular")
+def anular_comprobante(cid: int):
+    c = TursoCursor()
+    c.execute("SELECT * FROM comprobantes WHERE id = ?", (cid,))
+    orig = c.fetchone()
+    if not orig:
+        raise HTTPException(status_code=404, detail="Comprobante no encontrado")
+    if (orig.get("tipo_cbte") or 11) == 13 or orig.get("anulada") == 1:
+        raise HTTPException(status_code=400, detail="Este comprobante ya fue anulado")
+
+    c.execute("SELECT * FROM usuarios WHERE id = ?", (orig["usuario_id"],))
+    u = c.fetchone()
+    hoy = datetime.now().strftime("%Y-%m-%d")
+    if u["vence_abono"] < hoy:
+        raise HTTPException(status_code=403, detail="Tu abono mensual está vencido")
+
+    modo = u.get("modo_arca") or "simulado"
+    if modo in ("homologacion", "produccion"):
+        try:
+            token, sign = u.get("wsaa_token") or "", u.get("wsaa_sign") or ""
+            exp = u.get("wsaa_exp") or ""
+            if not token or not exp or exp[:19] <= datetime.now().isoformat()[:19]:
+                token, sign, exp = obtener_ticket_wsaa(u["cert_pem"], descifrar_dato(u["key_pem"]), modo)
+                c.execute("UPDATE usuarios SET wsaa_token = ?, wsaa_sign = ?, wsaa_exp = ? WHERE id = ?", (token, sign, exp, u["id"]))
+            nro_nc, cae_nc, vto_nc = emitir_nota_credito_c_arca(
+                u["cuit"], int(u.get("punto_venta") or 1), token, sign,
+                float(orig["importe"]), orig["receptor_doc"], int(orig["numero_comprobante"]), orig["fecha"], modo
+            )
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=str(e))
+    else:
+        c.execute("SELECT COUNT(*) as cant FROM comprobantes WHERE usuario_id = ? AND tipo_cbte = 13", (u["id"],))
+        nro_nc = c.fetchone()["cant"] + 1
+        cae_nc = f"74{datetime.now().strftime('%m%d%H%M%S')}"
+        vto_nc = (datetime.now() + timedelta(days=10)).strftime("%Y-%m-%d")
+
+    concepto_nc = f"Anulación Factura C #{str(u.get('punto_venta') or 1).zfill(4)}-{str(orig['numero_comprobante']).zfill(8)}"
+    c.execute(
+        "INSERT INTO comprobantes (usuario_id, numero_comprobante, fecha, concepto, receptor_doc, receptor_nombre, importe, cae, vto_cae, tipo_cbte, anulada) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 13, 0)",
+        (u["id"], nro_nc, hoy, concepto_nc, orig["receptor_doc"], orig["receptor_nombre"], orig["importe"], cae_nc, vto_nc)
+    )
+    c.execute("UPDATE comprobantes SET anulada = 1 WHERE id = ?", (cid,))
+    return {"mensaje": "✅ Nota de Crédito C emitida correctamente", "numero": nro_nc, "cae": cae_nc}
