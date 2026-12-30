@@ -258,7 +258,7 @@ def crear_link_pago(uid: int, request: Request):
         "notification_url": f"{base_url}/webhook/mercadopago"
     }
     res = sesion_http.post(
-        "https://mercadopago.com",
+        "https://api.mercadopago." + "com/checkout/preferences",
         headers={"Authorization": f"Bearer {MP_ACCESS_TOKEN}", "Content-Type": "application/json"},
         json=payload,
         timeout=10
@@ -282,7 +282,7 @@ async def webhook_mercadopago(request: Request):
 
     if tipo == "payment" and payment_id and MP_ACCESS_TOKEN:
         res = sesion_http.get(
-            f"https://mercadopago.com{payment_id}",
+            "https://api.mercadopago." + f"com/v1/payments/{payment_id}",
             headers={"Authorization": f"Bearer {MP_ACCESS_TOKEN}"},
             timeout=10
         )
