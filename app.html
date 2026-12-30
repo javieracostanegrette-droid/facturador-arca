@@ -200,18 +200,24 @@ async function cargarResumen() {
 
     window._ultimosComprobantes = data.comprobantes;
     window._usuarioFactura = u;
-    document.getElementById("lista-comprobantes").innerHTML = data.comprobantes.length ? data.comprobantes.map((c, idx) => `
+    document.getElementById("lista-comprobantes").innerHTML = data.comprobantes.length ? data.comprobantes.map((c, idx) => {
+        const esNC = (c.tipo_cbte || 11) === 13;
+        const titulo = esNC ? "Nota de Crédito C" : "Factura C";
+        const colorMonto = esNC ? "#c62828" : "#2e7d32";
+        const signo = esNC ? "-" : "";
+        const btnAnular = (!esNC && !c.anulada) ? `<button onclick="anularFactura(${c.id}, '${String(c.numero_comprobante).padStart(8, '0')}')" style="width:auto; padding:4px 8px; font-size:11px; background:#c62828; color:white; margin-top:4px; margin-left:4px;">Anular</button>` : (c.anulada ? `<small style="color:#c62828; display:block;">(Anulada)</small>` : "");
+        return `
         <div class="item-comp">
             <div>
-                <strong>Factura C #${String(u.punto_venta).padStart(4, '0')}-${String(c.numero_comprobante).padStart(8, '0')}</strong><br>
+                <strong>${titulo} #${String(u.punto_venta).padStart(4, '0')}-${String(c.numero_comprobante).padStart(8, '0')}</strong><br>
                 <small style="color:#666;">${c.fecha} · ${c.receptor_nombre} · CAE: ${c.cae}</small>
             </div>
             <div style="text-align:right;">
-                <strong style="color:#2e7d32; display:block;">$${c.importe.toLocaleString("es-AR")}</strong>
-                <button onclick="abrirFacturaPDF(${idx})" style="width:auto; padding:4px 10px; font-size:12px; background:#0d47a1; color:white; margin-top:4px;">📄 PDF / QR</button>
+                <strong style="color:${colorMonto}; display:block;">${signo}$${c.importe.toLocaleString("es-AR")}</strong>
+                <button onclick="abrirFacturaPDF(${idx})" style="width:auto; padding:4px 8px; font-size:11px; background:#0d47a1; color:white; margin-top:4px;">📄 PDF / QR</button>${btnAnular}
             </div>
-        </div>
-    `).join("") : `<p style="color:#888; text-align:center;">Todavía no emitiste facturas.</p>`;
+        </div>`;
+    }).join("") : `<p style="color:#888; text-align:center;">Todavía no emitiste facturas.</p>`;
 
 }
 
@@ -305,7 +311,7 @@ function abrirFacturaPDF(idx) {
         fecha: c.fecha,
         cuit: cuitNum,
         ptoVta: Number(u.punto_venta || 1),
-        tipoCmp: 11,
+        tipoCmp: Number(c.tipo_cbte || 11),
         nroCmp: Number(c.numero_comprobante),
         importe: Number(c.importe),
         moneda: "PES",
@@ -354,10 +360,10 @@ function abrirFacturaPDF(idx) {
                     </div>
                     <div style="width:16%; text-align:center;">
                         <div class="letra-c">C</div>
-                        <small style="font-size:10px;">COD. 011</small>
+                        <small style="font-size:10px;">COD. 0${c.tipo_cbte || 11}</small>
                     </div>
                     <div style="width:42%; text-align:right;">
-                        <h2 style="margin:0 0 6px 0;">FACTURA</h2>
+                        <h2 style="margin:0 0 6px 0;">${(c.tipo_cbte || 11) === 13 ? 'NOTA DE CRÉDITO' : 'FACTURA'}</h2>
                         <div><b>Punto de Venta:</b> ${pvStr} &nbsp; <b>Comp. Nro:</b> ${nroStr}</div>
                         <div><b>Fecha de Emisión:</b> ${c.fecha}</div>
                         <div><b>CUIT:</b> ${u.cuit || 'Sin informar'}</div>
@@ -430,6 +436,17 @@ async function enviarRecupero() {
         mostrarRecupero(false);
     } else {
         alert(data.detail);
+    }
+}
+async function anularFactura(cid, nroStr) {
+    if (!confirm(`¿Emitir una Nota de Crédito C para anular la Factura #${nroStr}?`)) return;
+    const res = await fetch(`${API_URL}/comprobantes/${cid}/anular`, { method: "POST" });
+    const data = await res.json();
+    if (res.ok) {
+        alert(data.mensaje);
+        cargarResumen();
+    } else {
+        alert(data.detail || "No se pudo anular el comprobante");
     }
 }
 
