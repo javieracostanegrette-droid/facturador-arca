@@ -104,7 +104,7 @@ def iniciar_db():
             vto_cae TEXT NOT NULL
         )
     """)
-        for col_sql in [
+    for col_sql in [
         "ALTER TABLE usuarios ADD COLUMN modo_arca TEXT DEFAULT 'simulado'",
         "ALTER TABLE usuarios ADD COLUMN cert_pem TEXT DEFAULT ''",
         "ALTER TABLE usuarios ADD COLUMN key_pem TEXT DEFAULT ''",
